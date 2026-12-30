@@ -1,0 +1,81 @@
+Excel.LaunchExcel.LaunchAndOpenUnderExistingProcess Path: $'''C:\\Users\\jawer\\Downloads\\CareMonitor\\Clinical_Triage_DB.xlsx''' Visible: True ReadOnly: False UseMachineLocale: False Instance=> ExcelInstance
+Excel.SetActiveWorksheet.ActivateWorksheetByName Instance: ExcelInstance Name: $'''CheckIn_Inbox'''
+Excel.GetFirstFreeColumnRow Instance: ExcelInstance FirstFreeColumn=> FirstFreeColumn FirstFreeRow=> FirstFreeRow
+Excel.ReadFromExcel.ReadCells Instance: ExcelInstance StartColumn: $'''A''' StartRow: 2 EndColumn: $'''F''' EndRow: FirstFreeRow - 1 GetCellContentsMode: Excel.GetCellContentsMode.TypedValues FirstLineIsHeader: False RangeValue=> ExcelData
+SET GeminiApiKey TO $'''YOUR_GEMINI_API_KEY_HERE'''
+SET InboxRow TO 1
+LOOP FOREACH CurrentItem IN ExcelData
+    Variables.IncreaseVariable Value: InboxRow IncrementValue: 1
+    IF CurrentItem[5] = $'''Pending''' THEN
+        Text.Replace.ReplaceText Text: CurrentItem[4] TextToFind: $'''\"''' IgnoreCase: False ReplaceWith: $'''\'''' ActivateEscapeSequences: False ComparisonType: Text.TextComparisonType.CultureSensitive Result=> CleanNotes
+        Text.ChangeCase Text: CleanNotes NewCase: Text.CaseOption.LowerCase Result=> LowerNotes
+        SET IsRed TO $'''False'''
+        IF CurrentItem[2] >= 8 THEN
+            SET IsRed TO $'''True'''
+        ELSE
+        END
+        IF CurrentItem[3] >= 38.5 THEN
+            SET IsRed TO $'''True'''
+        ELSE
+        END
+        Text.ParseText.RegexParseForFirstOccurrence Text: LowerNotes TextToFind: $'''chest pain|shortness of breath|short of breath|can\'t breathe|cannot breathe|calf swelling|leg swelling|pus from|oozing pus''' StartingPosition: 0 IgnoreCase: False OccurrencePosition=> Position Match=> Match
+        IF Position >= 0 THEN
+            SET IsRed TO $'''True'''
+        ELSE
+        END
+        IF IsRed = $'''True''' THEN
+            SET FinalRiskTier TO $'''Red'''
+            SET FinalRedFlags TO $'''DEMO SAFETY RULE: Critical vital sign or emergency keyword (%Match%) detected'''
+            SET FinalAction TO $'''Immediate Emergency Evaluation Required'''
+        ELSE
+            SET FinalRiskTier TO $'''UNSET'''
+            BLOCK Gemini_API_Guard
+ON BLOCK ERROR
+
+END
+                SET RequestBody TO $'''{
+  \"contents\": [{
+    \"parts\": [{
+      \"text\": \"You are a clinical post-discharge triage assistant. Analyze this patient check-in and classify their risk. Pain Score (1-10): %CurrentItem[2]%, Temperature (C): %CurrentItem[3]%, Symptom Notes: %CleanNotes%. Rules: Red = severe pain >=8, fever >=38.5C, pus/drainage, chest pain, or trouble breathing. Yellow = moderate pain 5-7, low-grade fever 37.5-38.4C, mild redness/warmth, or dizziness. Green = normal mild recovery. Return ONLY valid JSON with exact keys: Risk_Tier, Detected_Red_Flags, Recommended_Action.\"
+    }]
+  }],
+  \"generationConfig\": {
+    \"responseMimeType\": \"application/json\"
+  }
+}
+'''
+                Web.InvokeWebService.InvokeWebServicePost Url: $'''https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=%GeminiApiKey%''' Accept: $'''application/json''' ContentType: $'''application/json''' RequestBody: RequestBody ConnectionTimeout: 30 FollowRedirection: True ClearCookies: False FailOnErrorStatus: False EncodeRequestBody: False UserAgent: $'''Mozilla/5.0 (Windows; U; Windows NT 5.1; en-US; rv:1.8.1.21) Gecko/20100312 Firefox/3.6''' Encoding: Web.Encoding.AutoDetect AcceptUntrustedCertificates: False TrimRequestBody: True ResponseHeaders=> WebServiceResponseHeaders Response=> WebServiceResponse StatusCode=> StatusCode
+                IF StatusCode = 200 THEN
+                    Variables.ConvertJsonToCustomObject Json: WebServiceResponse CustomObject=> GeminiResponseObj
+                    Variables.ConvertJsonToCustomObject Json: GeminiResponseObj['candidates'][0]['content']['parts'][0]['text'] CustomObject=> TriageResult
+                    SET FinalRiskTier TO TriageResult['Risk_Tier']
+                    SET FinalRedFlags TO TriageResult['Detected_Red_Flags']
+                    SET FinalAction TO TriageResult['Recommended_Action']
+                ELSE
+                END
+            END
+            IF FinalRiskTier = $'''UNSET''' THEN
+                SET FinalRiskTier TO $'''NEED_HUMAN_REVIEW'''
+                SET FinalRedFlags TO $'''API/JSON Failure - Manual Nurse Review Required'''
+                SET FinalAction TO $'''Flagged for manual triage review'''
+            ELSE
+            END
+        END
+        IF FinalRiskTier = $'''Red''' THEN
+            SET EscalationSent TO $'''Yes - Urgent Nurse Alert'''
+            Display.ShowMessageDialog.ShowMessage Title: $'''URGENT CLINICAL TRIAGE ALERT''' Message: $'''High-risk post-discharge symptoms detected for Patient 
+%CurrentItem% (%CurrentItem%). Red Flags: %FinalRedFlags%. Action: %FinalAction%''' Icon: Display.Icon.ErrorIcon Buttons: Display.Buttons.OK DefaultButton: Display.DefaultButton.Button1 IsTopMost: False ButtonPressed=> ButtonPressed
+        ELSE
+            SET EscalationSent TO $'''No'''
+        END
+        DateTime.GetCurrentDateTime.Local DateTimeFormat: DateTime.DateTimeFormat.DateAndTime CurrentDateTime=> CurrentDateTime
+        Excel.SetActiveWorksheet.ActivateWorksheetByName Instance: ExcelInstance Name: $'''Triage_logs'''
+        Excel.GetFirstFreeColumnRow Instance: ExcelInstance FirstFreeColumn=> FirstFreeColumn2 FirstFreeRow=> FirstFreeRow2
+        Excel.WriteToExcel.WriteCell Instance: ExcelInstance Value: {[CurrentDateTime, CurrentItem[0], CurrentItem[1], CurrentItem[2], CurrentItem[3], FinalRiskTier, FinalRedFlags, FinalAction, EscalationSent] } Column: $'''A''' Row: FirstFreeRow2
+        Excel.SetActiveWorksheet.ActivateWorksheetByName Instance: ExcelInstance Name: $'''CheckIn_Inbox'''
+        Excel.WriteToExcel.WriteCell Instance: ExcelInstance Value: $'''Processed''' Column: $'''F''' Row: InboxRow
+    ELSE
+    END
+END
+Excel.SaveExcel.Save Instance: ExcelInstance
+Excel.CloseExcel.CloseAndSave Instance: ExcelInstance
