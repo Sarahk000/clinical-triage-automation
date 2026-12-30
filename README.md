@@ -6,10 +6,10 @@ A local proof-of-concept clinical triage pipeline built with **Microsoft Power A
 
 ---
 
-## 🎯 Problem & Motivation
+## Problem & Motivation
 After hospital discharge, surgical patients often develop early warning signs of complications (infections, blood clots, respiratory distress) at home. Manually reviewing every daily patient check-in creates high administrative workload for nurses, while relying solely on generative AI introduces hallucination risks on critical emergencies.
 
-## ⚙️ System Architecture (Defense-in-Depth)
+## System Architecture (Defense-in-Depth)
 This pipeline uses a **two-layer hybrid triage engine** with fail-safe error handling:
 
 1. **Idempotent Queue Ingestion:** Reads `Pending` synthetic check-ins from `CheckIn_Inbox` in Excel and updates processed rows to `Processed` to prevent duplicate alerts on subsequent runs.
@@ -25,7 +25,7 @@ This pipeline uses a **two-layer hybrid triage engine** with fail-safe error han
 
 ---
 
-## 📸 Screenshots
+## Screenshots
 ### Triage Audit Logs (`Triage_Logs` Output)
 ![Triage Audit Logs Output](screenshots/triage_logs.png)
 
@@ -36,7 +36,7 @@ This pipeline uses a **two-layer hybrid triage engine** with fail-safe error han
 
 ---
 
-## 📊 Evaluation & Known Limitations
+## Evaluation & Known Limitations
 * **Testing:** Tested on a small set of synthetic check-ins. A formal benchmark has not been done yet.
 * **Rule limitations:** Keyword rules can miss typos or different wording, and negated phrases (e.g. "no chest pain") can cause false Red flags.
 * **Routine Case Review:** `Green` records are still logged to `Triage_Logs` for nurse auditability rather than being silently discarded.
@@ -44,7 +44,7 @@ This pipeline uses a **two-layer hybrid triage engine** with fail-safe error han
 
 ---
 
-## 🚀 How to Run Locally
+## How to Run Locally
 1. Install **Microsoft Power Automate Desktop** (Windows 10/11).
 2. Create a new blank flow and paste the contents of `flow_script.txt` into the designer (`Ctrl + V`).
 3. Replace `YOUR_GEMINI_API_KEY_HERE` with a free API key from [Google AI Studio](https://aistudio.google.com).
